@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Ice Hole Hero</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #87CEEB; /* Sky blue */
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            touch-action: none; /* Prevent browser scrolling on mobile */
+        }
+
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* UI Overlays */
+        .overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: rgba(255, 255, 255, 0.9);
+            z-index: 10;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        h1 {
+            color: #2c3e50;
+            margin-bottom: 10px;
+            text-align: center;
+        }
+
+        p {
+            color: #555;
+            text-align: center;
+            max-width: 80%;
+            margin-bottom: 20px;
+        }
+
+        /* Controls on Start Screen */
+        .control-group {
+            margin: 10px 0;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        label {
+            font-weight: bold;
+        }
+
+        input[type="color"] {
+            border: none;
+            width: 50px;
+            height: 40px;
+            cursor: pointer;
+        }
+
+        button {
+            background-color: #e74c3c;
+            color: white;
+            border: none;
+            padding: 15px 40px;
+            font-size: 1.2rem;
+            border-radius: 30px;
+            cursor: pointer;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            transition: transform 0.1s, background-color 0.2s;
+            margin-top: 20px;
+        }
+
+        button:active {
+            transform: scale(0.95);
+        }
+
+        /* HUD */
+        #hud {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            pointer-events: none; /* Let clicks pass through to canvas */
+            z-index: 5;
+            background: rgba(255, 255, 255, 0.8);
+            padding: 10px;
+            border-radius: 10px;
+            border: 2px solid #333;
+            font-weight: bold;
+            font-size: 1.2rem;
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        .hud-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .score-val { color: #2980b9; }
+        .time-val { color: #c0392b; }
+
+        /* Floating Message for Catch */
+        #catch-msg {
+            position: absolute;
+            top: 20%;
+            width: 100%;
+            text-align: center;
+            font-size: 1.5rem;
+            font-weight: bold;
+            color: white;
+            text-shadow: 2px 2px 0 #000;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.2s;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <!-- HUD -->
+    <div id="hud" class="hidden">
+        <div class="hud-item">SCORE: <span id="score" class="score-val">0</span></div>
+        <div class="hud-item">TIME: <span id="timer" class="time-val">30</span></div>
+    </div>
+
+    <!-- Catch Message -->
+    <div id="catch-msg">CLICK TO COLLECT!</div>
+
+    <!-- Canvas -->
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- Start Screen -->
+    <div id="start-screen" class="overlay">
+        <h1>Ice Hole Hero</h1>
+        <p>Drag UP/DOWN to control depth.<br>Catch fish, pull them up, then TAP anywhere to bucket them!</p>
+        
+        <div class="control-group">
+            <label>Jacket Color:</label>
+            <input type="color" id="avatarColor" value="#ff8c00">
+        </div>
+        <div class="control-group">
+            <label>Rod Color:</label>
+            <input type="color" id="rodColor" value="#8b4513">
+        </div>
+
+        <button id="start-btn">GO FISH!</button>
+    </div>
+
+    <!-- Game Over Screen -->
+    <div id="game-over-screen" class="overlay hidden">
+        <h1>TIME'S UP!</h1>
+        <p>You caught <span id="final-fish-count">0</span> fish.</p>
+        <h2>Total Score: <span id="final-score">0</span></h2>
+        <button id="restart-btn">FISH AGAIN</button>
+    </div>
+</div>
+
+<script>
+    // --- Configuration & State ---
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    
+    // UI Elements
+    const startScreen = document.getElementById('start-screen');
+    const gameOverScreen = document.getElementById('game-over-screen');
+    const hud = document.getElementById('hud');
+    const scoreEl = document.getElementById('score');
+    const timerEl = document.getElementById('timer');
+    const catchMsg = document.getElementById('catch-msg');
+    
+    // Inputs
+    const avatarColorInput = document.getElementById('avatarColor');
+    const rodColorInput = document.getElementById('rodColor');
+
+    // Game Constants
+    const GAME_DURATION = 30;
+    const FPS = 60;
+    
+    // Game State
+    let state = {
+        screen: 'START', // START, PLAYING, GAMEOVER
+        score: 0,
+        fishCount: 0,
+        timeLeft: GAME_DURATION,
+        lastTime: 0,
+        avatarColor: '#ff8c00',
+        rodColor: '#8b4513',
+        width: 0,
+        height: 0,
+        iceLevel: 0,
+        waterLevel: 0,
+        centerX: 0
+    };
+
+    // Entities
+    let lure = {
+        x: 0,
+        y: 0,
+        radius: 6,
+        color: '#FFFF00',
+        caughtFish: null // holds the fish object if caught
+    };
+
+    let fishes = [];
+    let particles = []; // For splashes or score popups
+    let fishSpawnTimer = 0;
+
+    // --- Resize Handling ---
+    function resize() {
+        state.width = window.innerWidth;
+        state.height = window.innerHeight;
+        canvas.width = state.width;
+        canvas.height = state.height;
+
+        state.centerX = state.width / 2;
+        state.iceLevel = state.height * 0.25; // Ice takes top 25%
+        state.waterLevel = state.iceLevel + 20; // Water starts slightly below ice surface
+        
+        // Reset lure X if game hasn't started or just to align
+        lure.x = state.centerX + 30; // Slightly to right of center
+        if (state.screen === 'START') {
+            lure.y = state.waterLevel + 50;
+        }
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // --- Input Handling ---
+    let isDragging = false;
+    
+    function handleStart(e) {
+        if (state.screen !== 'PLAYING') return;
+        
+        // If we have a caught fish above water, this click collects it
+        if (lure.caughtFish && lure.y < state.iceLevel) {
+            collectFish();
+            return;
+        }
+        
+        isDragging = true;
+    }
+
+    function handleMove(e) {
+        if (!isDragging || state.screen !== 'PLAYING') return;
+        
+        let clientY;
+        if (e.touches) {
+            clientY = e.touches[0].clientY;
+        } else {
+            clientY = e.clientY;
+        }
+
+        // Constrain lure depth
+        // Min: Tip of rod (approx iceLevel - 40)
+        // Max: Bottom of screen - 20
+        const minY = state.iceLevel - 50;
+        const maxY = state.height - 20;
+
+        lure.y = Math.max(minY, Math.min(maxY, clientY));
+    }
+
+    function handleEnd(e) {
+        isDragging = false;
+    }
+
+    // Mouse Events
+    window.addEventListener('mousedown', handleStart);
+    window.addEventListener('mousemove', handleMove);
+    window.addEventListener('mouseup', handleEnd);
+
+    // Touch Events
+    window.addEventListener('touchstart', (e) => {
+        // Prevent default only if on canvas to stop scrolling, 
+        // but allow button clicks on overlay
+        if(e.target === canvas) e.preventDefault(); 
+        handleStart(e);
+    }, {passive: false});
+    
+    window.addEventListener('touchmove', (e) => {
+        if(e.target === canvas) e.preventDefault();
+        handleMove(e);
+    }, {passive: false});
+    
+    window.addEventListener('touchend', handleEnd);
+
+    // --- Game Logic ---
+
+    class Fish {
+        constructor() {
+            this.y = Math.random() * (state.height - state.waterLevel - 50) + state.waterLevel + 30;
+            this.direction = Math.random() > 0.5 ? 1 : -1;
+            
+            // Spawn outside screen
+            if (this.direction === 1) this.x = -50;
+            else this.x = state.width + 50;
+
+            // Determine Type
+            const isRare = Math.random() > 0.8; // 20% chance for red fish
+            this.type = isRare ? 'red' : 'yellow';
+            this.score = isRare ? 3 : 1;
+            this.color = isRare ? '#e74c3c' : '#f1c40f';
+            this.width = isRare ? 50 : 40;
+            this.height = isRare ? 25 : 20;
+            
+            // Red fish are faster
+            const baseSpeed = state.width < 500 ? 1.5 : 2.5; // Mobile is slightly slower
+            this.speed = (Math.random() * 1.5 + baseSpeed) * (isRare ? 1.5 : 1.0);
+        }
+
+        update() {
+            this.x += this.speed * this.direction;
+        }
+
+        draw() {
+            ctx.fillStyle = this.color;
+            ctx.save();
+            ctx.translate(this.x, this.y);
+            // Flip if swimming left
+            if (this.direction === -1) ctx.scale(-1, 1);
+
+            // Simple Fish Shape
+            ctx.beginPath();
+            ctx.ellipse(0, 0, this.width/2, this.height/2, 0, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // Tail
+            ctx.beginPath();
+            ctx.moveTo(-this.width/3, 0);
+            ctx.lineTo(-this.width, -this.height/2);
+            ctx.lineTo(-this.width, this.height/2);
+            ctx.fill();
+
+            // Eye
+            ctx.fillStyle = 'white';
+            ctx.beginPath();
+            ctx.arc(this.width/4, -this.height/4, 4, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = 'black';
+            ctx.beginPath();
+            ctx.arc(this.width/4 + 1, -this.height/4, 2, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.restore();
+        }
+    }
+
+    function spawnFish() {
+        if (fishes.length < 5) { // Max fish on screen
+            fishes.push(new Fish());
+        }
+    }
+
+    function checkCollisions() {
+        if (lure.caughtFish) return; // Already have one
+
+        for (let i = 0; i < fishes.length; i++) {
+            let f = fishes[i];
+            
+            // Simple bounding box/distance collision
+            let dx = lure.x - f.x;
+            let dy = lure.y - f.y;
+            let dist = Math.sqrt(dx*dx + dy*dy);
+
+            if (dist < f.height) { // Hit!
+                lure.caughtFish = f;
+                fishes.splice(i, 1); // Remove from swimming array
+                break;
+            }
+        }
+    }
+
+    function collectFish() {
+        if (!lure.caughtFish) return;
+        
+        // Add score
+        state.score += lure.caughtFish.score;
+        state.fishCount++;
+        scoreEl.innerText = state.score;
+
+        // Reset
+        lure.caughtFish = null;
+        lure.y = state.waterLevel + 50; // Drop lure back in
+        catchMsg.style.opacity = 0;
+    }
+
+    function update(dt) {
+        if (state.screen !== 'PLAYING') return;
+
+        // Timer
+        state.timeLeft -= dt;
+        if (state.timeLeft <= 0) {
+            endGame();
+            return;
+        }
+        timerEl.innerText = Math.ceil(state.timeLeft);
+
+        // Spawn Fish
+        fishSpawnTimer += dt;
+        if (fishSpawnTimer > 1.5) { // Spawn every ~1.5 seconds
+            spawnFish();
+            fishSpawnTimer = 0;
+        }
+
+        // Update Fish
+        for (let i = fishes.length - 1; i >= 0; i--) {
+            let f = fishes[i];
+            f.update();
+            
+            // Remove if off screen
+            if ((f.direction === 1 && f.x > state.width + 100) ||
+                (f.direction === -1 && f.x < -100)) {
+                fishes.splice(i, 1);
+            }
+        }
+
+        // Update Lure Position (if holding a fish, fish follows lure)
+        if (lure.caughtFish) {
+            lure.caughtFish.x = lure.x;
+            lure.caughtFish.y = lure.y + 10; // Hang slightly below hook
+            lure.caughtFish.direction = 1; // Hang vertical-ish (simplified)
+            
+            // Check if pulled out of water
+            if (lure.y < state.iceLevel) {
+                catchMsg.style.opacity = 1;
+            } else {
+                catchMsg.style.opacity = 0;
+            }
+        }
+
+        if (!lure.caughtFish) {
+            checkCollisions();
+        }
+    }
+
+    // --- Rendering ---
+
+    function drawEnvironment() {
+        // Sky is body background
+        
+        // Ice Layer
+        ctx.fillStyle = '#E0F7FA';
+        ctx.fillRect(0, state.iceLevel, state.width, 20); // Surface
+        ctx.fillStyle = '#B2EBF2';
+        ctx.fillRect(0, state.iceLevel + 20, state.width, state.height); // Underwater Tint backing
+
+        // Water
+        let gradient = ctx.createLinearGradient(0, state.waterLevel, 0, state.height);
+        gradient.addColorStop(0, '#0277BD');
+        gradient.addColorStop(1, '#000033');
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, state.waterLevel, state.width, state.height - state.waterLevel);
+
+        // Ice Hole
+        ctx.save();
+        ctx.beginPath();
+        ctx.ellipse(state.centerX + 30, state.iceLevel + 5, 25, 10, 0, 0, Math.PI*2);
+        ctx.fillStyle = '#01579B'; // Dark water color
+        ctx.fill();
+        ctx.restore();
+    }
+
+    function drawAvatar() {
+        const x = state.centerX - 20;
+        const y = state.iceLevel;
+
+        ctx.save();
+        
+        // Bucket (Cooler)
+        ctx.fillStyle = '#CFD8DC';
+        ctx.fillRect(x - 60, y - 25, 30, 25);
+        ctx.strokeStyle = '#546E7A';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x - 60, y - 25, 30, 25);
+        ctx.fillStyle = '#333';
+        ctx.font = '10px Arial';
+        ctx.textAlign = 'center'; // Set alignment to center the text
+        ctx.fillText('YETI', x - 45, y - 10); // Center X is (x - 60 + 15) = x - 45
+
+        // Body (Jacket)
+        ctx.fillStyle = state.avatarColor;
+        ctx.beginPath();
+        ctx.moveTo(x, y); // Bottom right
+        ctx.lineTo(x - 30, y); // Bottom left (sitting)
+        ctx.lineTo(x - 30, y - 40); // Back
+        ctx.lineTo(x, y - 40); // Chest
+        ctx.fill();
+
+        // Head
+        ctx.fillStyle = '#FFCCBC'; // Skin tone
+        ctx.beginPath();
+        ctx.arc(x - 15, y - 50, 12, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Hat
+        ctx.fillStyle = '#333';
+        ctx.beginPath();
+        ctx.arc(x - 15, y - 54, 12, Math.PI, 0);
+        ctx.fill();
+
+        // Arms holding rod
+        ctx.strokeStyle = state.avatarColor;
+        ctx.lineWidth = 8;
+        ctx.beginPath();
+        ctx.moveTo(x - 15, y - 35); // Shoulder
+        ctx.lineTo(x + 10, y - 25); // Hand pos
+        ctx.stroke();
+
+        // Fishing Rod
+        ctx.strokeStyle = state.rodColor;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(x + 5, y - 25); // Handle
+        ctx.lineTo(x + 50, y - 45); // Tip
+        ctx.stroke();
+
+        // Fishing Line
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x + 50, y - 45); // Tip of rod
+        ctx.lineTo(lure.x, lure.y); // To lure
+        ctx.stroke();
+
+        ctx.restore();
+    }
+
+    function drawLure() {
+        ctx.save();
+        
+        // Hook/Lure
+        ctx.fillStyle = lure.color;
+        ctx.beginPath();
+        ctx.arc(lure.x, lure.y, lure.radius, 0, Math.PI * 2);
+        ctx.fill();
+        
+        // Hook curve
+        ctx.strokeStyle = '#999';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(lure.x, lure.y);
+        ctx.arc(lure.x, lure.y + 5, 5, 0, Math.PI, false);
+        ctx.stroke();
+
+        // If fish is caught, draw it attached
+        if (lure.caughtFish) {
+            ctx.translate(0, 15); // Shift drawing down slightly
+            lure.caughtFish.draw();
+            ctx.translate(0, -15);
+            
+            // Helper text if above water
+            if (lure.y < state.iceLevel) {
+                 ctx.strokeStyle = '#FFF';
+                 ctx.lineWidth = 2;
+                 ctx.beginPath();
+                 ctx.arc(lure.x, lure.y, 30, 0, Math.PI*2);
+                 ctx.stroke();
+            }
+        }
+
+        ctx.restore();
+    }
+
+    function draw() {
+        ctx.clearRect(0, 0, state.width, state.height);
+        
+        drawEnvironment();
+        drawAvatar();
+        
+        // Fish (behind ice if deep, but logical layering)
+        // We draw fish only if they are in water. If caught and pulled up, they are drawn by drawLure
+        fishes.forEach(f => f.draw());
+        
+        drawLure();
+    }
+
+    function loop(timestamp) {
+        if (!state.lastTime) state.lastTime = timestamp;
+        const dt = (timestamp - state.lastTime) / 1000;
+        state.lastTime = timestamp;
+
+        update(dt);
+        draw();
+
+        requestAnimationFrame(loop);
+    }
+
+    // --- Game Control Flow ---
+
+    function startGame() {
+        // Read customization
+        state.avatarColor = avatarColorInput.value;
+        state.rodColor = rodColorInput.value;
+
+        // Reset State
+        state.score = 0;
+        state.fishCount = 0;
+        state.timeLeft = GAME_DURATION;
+        fishes = [];
+        lure.caughtFish = null;
+        lure.y = state.waterLevel + 50;
+
+        // UI
+        scoreEl.innerText = "0";
+        startScreen.classList.add('hidden');
+        gameOverScreen.classList.add('hidden');
+        hud.classList.remove('hidden');
+        catchMsg.style.opacity = 0;
+
+        state.screen = 'PLAYING';
+        state.lastTime = 0;
+    }
+
+    function endGame() {
+        state.screen = 'GAMEOVER';
+        hud.classList.add('hidden');
+        catchMsg.style.opacity = 0;
+        
+        document.getElementById('final-score').innerText = state.score;
+        document.getElementById('final-fish-count').innerText = state.fishCount;
+        
+        gameOverScreen.classList.remove('hidden');
+    }
+
+    // Event Listeners for UI
+    document.getElementById('start-btn').addEventListener('click', startGame);
+    document.getElementById('restart-btn').addEventListener('click', startGame);
+
+    // Initial Start
+    resize();
+    requestAnimationFrame(loop);
+
+</script>
+</body>
+</html>

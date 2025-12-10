@@ -1,0 +1,86 @@
+body{
+    background-color: thistle;
+    font-family: 'comic sans ms', cursive, sans-serif;
+}
+.common{
+    border: 2px solid beige;
+    position: absolute;
+}
+.nav{
+    position: relative;
+    float: right;
+    margin-right: 15px;
+    padding-left: 5px;
+    padding-right: 5px;
+    background-color: rgba(128, 128, 128, 0.813);
+    color: beige;
+    /* increase number of z --> gets closer */
+    z-index: 2; 
+    font-size: small;
+}
+.header{
+    background-image: url('../assets/fun.jpg');
+    background-position: center;
+    background-size: cover;
+    background-repeat: no-repeat;
+    text-align: center;
+    left: 0px;
+    right: 0px;
+    top: 0px;
+    height: 300px;
+    z-index: 1;
+}
+.titlebox {
+    position: absolute; 
+    top: 50%;       
+    left: 50%;       
+    transform: translate(-50%, -50%);  
+    width: 250px;
+    padding: 15px;
+    background-color: rgba(128, 128, 128, 0.813);
+    color: beige;
+    border-radius: 8px;
+    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
+    z-index: 1000;
+}
+.mainbox {
+    margin-left: auto;
+    margin-right: auto;
+    text-align: center;
+    padding: 15px;
+    background-color: rgba(128, 128, 128, 0.813);
+    color: beige;
+    border-radius: 8px;
+    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
+    z-index: 1000;
+}
+.main{
+    background-color: thistle;
+    top: 303px;
+    left: 0px;
+    right: 0px;
+    bottom: auto;
+    padding-left: 50px;
+    padding-right: 50px;
+}
+.footer{
+    position: fixed;
+    background-color: cadetblue;
+    color: beige;
+    text-align: center;
+    font-style: italic;
+    font-size: 75%;
+    left: 0px;
+    right: 0px;
+    bottom: 0px;
+    height: auto;
+}
+img{
+    width: 45%;
+    display: block;
+    margin-left: auto;
+    margin-right: auto;
+}
+a{
+    color: beige;
+}

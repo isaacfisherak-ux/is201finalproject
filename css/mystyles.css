@@ -1,0 +1,27 @@
+ul{
+    list-style-type: none;
+}
+li{
+    padding-bottom: 7px;
+}
+
+ol{
+    padding-left: 50px;
+}
+
+img{
+    height: 105% !important;
+}
+
+.projectimg{
+    width: 100% !important;
+    height: auto !important;
+}
+
+.tableauPlaceholder {
+    max-width: 95%;
+    margin-left: auto;
+    margin-right: auto;
+    overflow: scroll !important;
+}
+
